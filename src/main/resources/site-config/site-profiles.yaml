@@ -1,0 +1,47 @@
+# Site profiles (CORE 8). Keys and parameters only: no SQL, no expressions (hard rule 3).
+# Layers: default, then sites.<id>. Every active site is declared under `sites`; an undeclared site
+# fails at runtime and never falls back to default. `X: {}` declares a site that uses defaults only.
+# Effective result per site: Resolver.explain(siteId), also logged at startup.
+# Each entry cites its classification row in docs/migration/planning.md.
+# Before you edit: AGENTS.md, recipes "Bring up a site" and "Change a parameter".
+
+default:
+  orderFilters:
+    planning:
+      - use: status-in                  # D3, the most selective common filter
+        params:
+          statuses: [RELEASED, WIP]
+  policies:
+    sequence-rule:
+      use: fifo                         # D6, core default factory
+
+sites:
+  A:
+    orderFilters:
+      planning:
+        - use: due-within-days          # D2, was SYSDATE + 7
+          params: { days: 7 }
+        - use: min-priority             # D5, was an in-memory filter
+          params: { min: 3 }
+
+  B:
+    orderFilters:
+      planning:
+        - use: due-within-days          # D2, was SYSDATE + 14
+          params: { days: 14 }
+        - use: qualified-tool-exists    # D4, was a JOIN
+    policies:
+      sequence-rule:
+        use: due-date-first             # D6
+
+  C:
+    orderFilters:
+      planning:
+        - use: status-in                # D3, replaces default params in place (stays first in SQL)
+          params:
+            statuses: [RELEASED, WIP, REWORK]
+        - use: qualified-tool-exists    # D4, was a JOIN
+    policies:
+      sequence-rule:
+        use: priority-band              # D6
+        params: { rushAt: 8 }
