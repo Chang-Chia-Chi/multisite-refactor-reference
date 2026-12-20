@@ -1,0 +1,38 @@
+-- Shadow fixture for planning, line LS. Inserted by PlanningShadowTest before its tests, never by
+-- Dev Services: dates are relative to SYSDATE at insert time because legacy SQL reads the real SYSDATE.
+-- Columns: id, site, line_id, order_no, product, status, priority, due_date, created_at, qty, deleted_at
+-- Products: P1 has one qualified tool on LS, P2 has two, P3 has none, P4 has one revoked.
+-- Every row says what it proves. M = matched (both sides select), R = both reject (guard 3 needs one
+-- per filter of the site), X = an expected difference of that site.
+
+-- site A: status-in [RELEASED, WIP], due-within-days 7, min-priority 3 (legacy: in memory)
+--   1001 M  RELEASED prio 5 due +3d
+--   1002 R  min-priority: WIP prio 2 due +3d
+--   1003 R  status-in: CLOSED prio 5 due +3d
+--   1004 R  due-within-days: RELEASED prio 5 due +20d
+--   1005 X  TIME_READ_ONCE: RELEASED prio 5 due +7d -1h  (legacy in, new out at ctx.now)
+--   1006 R  deleted, A already excluded it: both reject (proves D1 is not a difference for A)
+-- site B: status-in [RELEASED, WIP], due-within-days 14, qualified-tool-exists; sequence due-date-first
+--   2001 M  RELEASED P1 due +10d
+--   2002 X  JOIN_DUPLICATES_REMOVED: RELEASED P2 due +10d (legacy twice, new once)
+--   2003 X  DELETED_ORDERS_EXCLUDED: RELEASED P1 due +5d deleted
+--   2004 X  TIME_READ_ONCE: RELEASED P1 due +14d -1h
+--   2005 R  qualified-tool-exists: RELEASED P3 due +5d
+--   2006 R  status-in: CLOSED P1 due +5d
+--   2007 R  due-within-days: RELEASED P1 due +30d
+--   2008 R  revoked qualification only: RELEASED P4 due +5d
+-- site C: status-in [RELEASED, WIP, REWORK], qualified-tool-exists; sequence priority-band 8
+--   3001 M  REWORK P1 prio 9
+--   3002 M  RELEASED P1 prio 4 (sequence check: rush band puts 3001 first)
+--   3003 X  JOIN_DUPLICATES_REMOVED: WIP P2
+--   3004 X  DELETED_ORDERS_EXCLUDED: RELEASED P1 deleted
+--   3005 R  status-in: CLOSED P1
+--   3006 R  qualified-tool-exists: RELEASED P3
+
+-- INSERT INTO orders (...) VALUES (1001, 'A', 'LS', 'A-1001', 'P1', 'RELEASED', 5, SYSDATE + 3, SYSDATE - 2, 10, NULL);
+-- INSERT INTO orders (...) VALUES (1005, 'A', 'LS', 'A-1005', 'P1', 'RELEASED', 5, SYSDATE + 7 - 1/24, SYSDATE - 2, 10, NULL);
+-- ... one INSERT per row above
+-- INSERT INTO tool_quals (tool_id, product, line_id, revoked_at) VALUES ('T1', 'P1', 'LS', NULL);
+-- INSERT INTO tool_quals (tool_id, product, line_id, revoked_at) VALUES ('T1', 'P2', 'LS', NULL);
+-- INSERT INTO tool_quals (tool_id, product, line_id, revoked_at) VALUES ('T2', 'P2', 'LS', NULL);
+-- INSERT INTO tool_quals (tool_id, product, line_id, revoked_at) VALUES ('T1', 'P4', 'LS', SYSDATE - 30);

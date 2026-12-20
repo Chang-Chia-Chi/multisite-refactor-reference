@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven shape, candidate A. ONE Maven module (spec CORE 1; O11 skipped).
+  Why one: the target codebases agents refactor are single-module Quarkus apps, so the reference
+  should look like them. The boundaries one module cannot give are covered by:
+    - ArchitectureTest rules 1 to 4 (core/capability, core.profile internals, legacy fence),
+    - the src/main vs src/test classpath wall (legacy lives in src/test, main cannot import it).
+  A multi-module split would add Jandex plumbing per module (O11 note) and a parent pom, and buy only
+  what the ArchUnit rules already enforce.
+
+  Versions checked against the local repository on 2026-12-21 (no build run):
+    quarkus-bom 3.24.5 manages kotlin-stdlib 2.1.21 and testcontainers 1.21.3; both cached,
+    kotlin-maven-plugin 2.1.21 cached, testcontainers oracle-free 1.21.3 cached (Dev Services),
+    jdbi3-core 3.56.0 cached (jdbi3-kotlin is cached only up to 3.49.5, so it is not used),
+    jackson-dataformat-yaml 2.19.2 cached, jackson-module-kotlin NOT cached at 2.19.x (downloads),
+    quarkus-hibernate-validator NOT cached (downloads), archunit-junit5 cached at 1.3.0 (grounding
+    says 1.5.1; builder confirms which).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>multisite-refactor-reference</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <kotlin.version>2.1.21</kotlin.version>                <!-- = what quarkus-bom 3.24.5 manages -->
+    <quarkus.platform.version>3.24.5</quarkus.platform.version>
+    <jdbi.version>3.56.0</jdbi.version>
+    <archunit.version>1.3.0</archunit.version>             <!-- or 1.5.1, see header -->
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.quarkus.platform</groupId>
+        <artifactId>quarkus-bom</artifactId>
+        <version>${quarkus.platform.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!-- No testcontainers 2.0.5 BOM: it would override the BOM's 1.21.3 that Dev Services
+           (quarkus-devservices-oracle) is built against, and the 2.x artifact names differ
+           (testcontainers-oracle-free vs oracle-free), which risks both on one classpath. -->
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <!-- Quarkus + Kotlin -->
+    <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-kotlin</artifactId></dependency>
+    <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId></dependency>
+    <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-arc</artifactId></dependency>
+    <!-- Oracle via Agroal; JDBI produced over it in core/Beans.kt -->
+    <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-agroal</artifactId></dependency>
+    <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-jdbc-oracle</artifactId></dependency>
+    <dependency><groupId>org.jdbi</groupId><artifactId>jdbi3-core</artifactId><version>${jdbi.version}</version></dependency>
+    <!-- Bean Validation for variant params -->
+    <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-hibernate-validator</artifactId></dependency>
+    <!-- Site profile parsing (ADR 0001); versions from the Quarkus BOM -->
+    <dependency><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-yaml</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.module</groupId><artifactId>jackson-module-kotlin</artifactId></dependency>
+
+    <!-- Tests -->
+    <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-junit5</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.tngtech.archunit</groupId><artifactId>archunit-junit5</artifactId><version>${archunit.version}</version><scope>test</scope></dependency>
+  </dependencies>
+
+  <build>
+    <sourceDirectory>src/main/kotlin</sourceDirectory>
+    <testSourceDirectory>src/test/kotlin</testSourceDirectory>
+    <plugins>
+      <plugin>
+        <groupId>io.quarkus.platform</groupId>
+        <artifactId>quarkus-maven-plugin</artifactId>
+        <version>${quarkus.platform.version}</version>
+        <extensions>true</extensions>
+        <executions>
+          <execution><goals><goal>build</goal><goal>generate-code</goal><goal>generate-code-tests</goal></goals></execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-maven-plugin</artifactId>
+        <version>${kotlin.version}</version>
+        <executions>
+          <execution><id>compile</id><goals><goal>compile</goal></goals></execution>
+          <execution><id>test-compile</id><goals><goal>test-compile</goal></goals></execution>
+        </executions>
+        <configuration>
+          <jvmTarget>21</jvmTarget>
+          <javaParameters>true</javaParameters>       <!-- ConstructorMapper reads parameter names -->
+          <compilerPlugins><plugin>all-open</plugin></compilerPlugins>
+          <pluginOptions>
+            <option>all-open:annotation=jakarta.enterprise.context.ApplicationScoped</option>
+            <option>all-open:annotation=io.quarkus.test.junit.QuarkusTest</option>
+          </pluginOptions>
+        </configuration>
+        <dependencies>
+          <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-allopen</artifactId><version>${kotlin.version}</version></dependency>
+        </dependencies>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

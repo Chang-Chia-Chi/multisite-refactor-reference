@@ -1,0 +1,37 @@
+AGENT-FACING DOCS LAYOUT, candidate A
+=====================================
+
+Principle: an agent opens few files and copies the nearest example. So the docs are an index of
+enforced checks, and the guidance sits where the agent already is.
+
+1. AGENTS.md (repo root, one screen; skeleton in sketch/docs/AGENTS.md)
+   Where things are (6 lines), 6 recipes, the "never" list, the two shadow rules. Every rule names
+   the test that enforces it or says "review only". No design rationale: that is in ADRs.
+
+2. Guidance at the point of copying (no extra file to find)
+   - each capability file starts with "Example of: <what>. Siblings: <which file for what>".
+   - Contracts.kt KDoc holds the rules of each type, next to the type.
+   - site-profiles.yaml header names the recipes; each entry carries its classification row (D2...).
+   - legacy files start with "FROZEN LEGACY" and the smells they show.
+   - ExpectedDifference.kt starts with "CLOSED LIST" and why.
+
+3. GLOSSARY.md (domain terms only, no class or package names)
+   Site, Line, Order, Order status (RELEASED, WIP, REWORK, CLOSED), Deleted order, Due date,
+   Due window, Priority, Rush order, Qualified tool, Revoked qualification, Planning, Candidate order,
+   Sequence, Capacity, Allocation, Unit of work, Business time, Variant, Order filter, Policy,
+   Variation point, Site profile, Layer (default, site), Effective profile, Shadow comparison,
+   Expected difference.
+
+4. docs/adr/ (hard-to-reverse choices only)
+   0001 Site profile is a Jackson YAML resource, not SmallRye config (typed, strict, polymorphic params)
+   0002 Production time is database SYSDATE, read once per unit of work
+   0003 Modules run order queries only through Resolver.select (fragments never leave the resolver)
+   0004 Legacy copies live in src/test as a frozen oracle; shadow differences are explained by
+        data predicates, never by lists of ids
+   0005 One Maven module; boundaries by ArchUnit and the test classpath (O11 skipped)
+
+5. docs/migration/planning.md
+   Legacy A, B, C query side by side; the classification table D1 to D7 (rationale.md has the same
+   table); the latest shadow report per site, pasted from the test output when a site is switched.
+
+6. docs/spec.md (the contract) and docs/design/ (arena; not needed to make a change).

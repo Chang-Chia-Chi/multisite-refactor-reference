@@ -1,0 +1,57 @@
+TEST MAP: spec "Testing Decisions" to test classes (candidate A)
+=================================================================
+
+Q = @QuarkusTest (one app, one Dev Services Oracle container for the whole run); P = pure JUnit.
+"fail-closed" = the test derives the list of things to cover (from CDI or the profile) and fails when
+a hand list disagrees with it, so a new filter / factory / module / site cannot slip past.
+
+Spec item                         Test                                                         Kind
+--------------------------------  -----------------------------------------------------------  ----
+Filter tests (Oracle, pass and    contract/OrderFilterContractTest.selectsTheRightRowsInOracle  Q
+  reject rows, scalar + list)       everyFilterHasACase (fail-closed over CDI filters)
+Time tests (boundary, JVM UTC)    capability/filter/DueWithinDaysTimeTest.boundaryRows,         Q
+                                    resultDoesNotShiftWithJvmZone
+Index check (DATE column)         DueWithinDaysTimeTest.dateColumnIsNotConverted                Q
+                                    (EXPLAIN PLAN + negative control)
+Stable SQL test                   OrderFilterContractTest.sqlTextIsStable                       Q
+                                  + at runtime: Resolver.select refuses changed text            -
+Composer tests                    core/profile/ProfileCompilerTest (composer block, 5 tests)    P
+Policy contract tests             contract/SequenceRuleContractTest (PolicyContract subclass;   Q
+                                    casesNameEveryFactory fail-closed over CDI factories)
+                                  contract/PolicyContractCoverageTest (every policy type has a  Q
+                                    suite; fail-closed over CDI factories)
+Profile matrix (a)(b)(c)          ProfileMatrixTest.everySiteEveryModule (sites from YAML,      Q
+                                    modules from CDI; everyModuleHasACase fail-closed)
+Startup validation tests          core/profile/ProfileCompilerTest (17 spec cases + 8 added)    P
+Unknown site test                 core/ResolverTest: select, policy, explain with "Z" throw      P
+                                    UnknownSiteException (resolver built from a YAML string;
+                                    its Jdbi is never opened)
+Tail test                         ProfileMatrixTest (b): planning has tail ORDER BY o.id; rows  Q
+                                    come back filtered and ascending for every site
+Architecture: hard rule 2         ArchitectureTest.coreDoesNotDependOnCapability                P
+Architecture: hard rule 1         ArchitectureTest.noSiteLiterals (ids from the one loader)     P
+O8 shadow comparison              shadow/PlanningShadowTest.shadowMatchesLegacy                 Q
+                                    droppingAnyFilterIsCaught, sequenceMatchesLegacySort,
+                                    legacyIsFrozen, legacySitesAreDeclared
+
+Added by this design (not in the spec list)
+-------------------------------------------
+Internals stay internal           ArchitectureTest.profileInternalsStayInsideCore               P
+Legacy fenced                     ArchitectureTest.onlyShadowUsesLegacy, legacyDoesNotUseNewCode P
+Shared step                       core/planning/AllocateTest (fits, skip-then-fit, zero cap)    P
+Expected-difference predicates    shadow/ExpectedDifferenceTest: each predicate true on its     P
+                                    own IdDiff shape, false on the others' (pure, no DB)
+DB time source                    core/DbTimeSourceTest: now() within 1 min of SYSDATE, read    Q
+                                    as LocalDateTime (calls DbTimeSource directly; the bean in
+                                    tests is FixedTimeSource)
+
+Fixtures
+--------
+db/schema.sql                 tables + index; Dev Services init script
+db/fixture.sql                site T line LF (filter cases, absolute dates around FIXED_NOW)
+                              sites A, B, C line LM (matrix, absolute dates around FIXED_NOW)
+shadow/planning-fixture.sql   line LS, relative to SYSDATE, inserted by PlanningShadowTest
+shadow/legacy.sha256          hashes of legacy/ sources
+
+Run: ./mvnw verify (Docker running). Surefire runs everything; no failsafe split, because every
+@QuarkusTest shares one application start and one container.

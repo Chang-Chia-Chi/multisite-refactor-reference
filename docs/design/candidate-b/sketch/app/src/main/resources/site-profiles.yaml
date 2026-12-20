@@ -1,0 +1,49 @@
+# Site profiles: which variants each site uses, with which params. Keys and params only (hard rule 3).
+# Layers: default, then sites.<id>. Filters merge by `use` key (same key: params replaced in place;
+# new key: appended); `enabled: false` removes an inherited filter. Policies: a site entry replaces the
+# default entry of that point whole. Every site must be declared here; an undeclared id fails at runtime.
+# Derivation of every line: docs/migration/planning.md (D1 to D11).
+
+default:
+  orderFilters:
+    planning:
+      - use: status-in                     # D1, the most selective condition every site shares
+        params:
+          statuses: [RELEASED, WIP]
+  policies:
+    priority-rule:
+      use: oldest-first                    # D6, core default
+
+sites:
+  A:
+    orderFilters:
+      planning:
+        - use: due-within-days             # D2
+          params: { days: 7 }
+        - use: min-priority                # D4, was an in-memory filter
+          params: { min: 3 }
+
+  B:
+    orderFilters:
+      planning:
+        - use: due-within-days             # D2
+          params: { days: 14 }
+        - use: has-line-in-family          # D3, was a JOIN
+          params: { families: [MEM, LOGIC] }
+    policies:
+      priority-rule:
+        use: earliest-due                  # D6
+
+  C:
+    orderFilters:
+      planning:
+        - use: status-in                   # D1, same key: replaces default params, keeps first position
+          params: { statuses: [RELEASED] }
+        - use: has-line-in-family          # D3
+          params: { families: [LOGIC] }
+        - use: min-priority                # D4
+          params: { min: 5 }
+    policies:
+      priority-rule:
+        use: hot-first                     # D6
+        params: { hotFrom: 8 }

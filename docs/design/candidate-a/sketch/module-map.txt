@@ -1,0 +1,108 @@
+MODULE MAP, candidate A
+=======================
+
+One Maven module (artifact multisite-refactor-reference). Packages under com.example.fab.
+Read this file first, then rationale.md, then sketch/src in the order listed under "Reading order".
+
+PRODUCTION SOURCES (src/main)
+-----------------------------
+
+src/main/kotlin/com/example/fab/
+  core/                          public contracts + the one service modules call
+    Contracts.kt                 SiteContext QueryContext TimeSource Variant NoParams SqlFragment
+                                 OrderFilter PolicyFactory OrderQuerySpec EffectiveProfile EffectiveEntry
+    Resolver.kt                  Resolver: select(), policy(), explain(); UnknownSiteException
+    Beans.kt                     CDI wiring: Jdbi producer, Resolver producer (@Startup), DbTimeSource
+    profile/                     INTERNAL. Only core/ itself may import it (ArchitectureTest rule 2)
+      Profile.kt                 YAML DTOs, the strict mapper, loadProfileDocument()
+      ProfileCompiler.kt         Registry, compile() = validate + merge + bind + compose, CompiledSite
+    planning/                    one core module, end to end (select, sequence, allocate)
+      Planning.kt                PlanRequest PlanningOrder PlanningOrderQuery PlanningFlow allocate()
+      SequenceRule.kt            policy point "sequence-rule" + core default factory "fifo"
+  capability/
+    filter/                      StatusInFilter (list bind)  DueWithinDaysFilter (time, DATE column)
+                                 MinPriorityFilter (scalar)  QualifiedToolExistsFilter (EXISTS, NoParams)
+    policy/                      DueDateFirstFactory (NoParams)  PriorityBandFactory (params)
+
+src/main/resources/
+  site-config/site-profiles.yaml the "site-config" layer of CORE 1: data only, no code can live here
+  application.properties
+
+TEST SOURCES (src/test)
+-----------------------
+
+src/test/kotlin/com/example/fab/
+  legacy/                        FROZEN per-site copies of planning; the shadow test's oracle, nothing else
+    common/Legacy.kt             ThreadLocal site holder, `when (site)` sort, shared JDBC row reader
+    sitea/PlanningA.kt  siteb/PlanningB.kt  sitec/PlanningC.kt
+  shadow/                        O8
+    ExpectedDifference.kt        closed list of intended behavior changes, each a predicate over data
+    ShadowComparison.kt          runs legacy and new on the same rows, classifies every difference
+    PlanningShadowTest.kt        per site + mutation canary + sequence equivalence + legacy freeze
+  contract/
+    OrderFilterContractTest.kt   FILTER_CASES (one per filter key, fail-closed), stable SQL, Oracle rows
+    PolicyContract.kt            abstract suite + SequenceRuleContractTest + PolicyContractCoverageTest
+  core/profile/ProfileCompilerTest.kt   startup validation and composer tests, pure (no Quarkus, no DB)
+  core/ResolverTest.kt                  unknown site, pure            (listed in test-map.txt only)
+  core/DbTimeSourceTest.kt              production time source        (listed in test-map.txt only)
+  core/planning/AllocateTest.kt         the shared step, pure         (listed in test-map.txt only)
+  shadow/ExpectedDifferenceTest.kt      predicates, pure              (listed in test-map.txt only)
+  capability/filter/DueWithinDaysTimeTest.kt   boundary rows, JVM zone UTC vs Asia/Taipei, plan check
+  ProfileMatrixTest.kt           every declared site x every registered module, Oracle + flow
+  ArchitectureTest.kt            ArchUnit rules + site-literal source scan
+  support/FixedTimeSource.kt     the test TimeSource bean
+src/test/resources/
+  db/schema.sql                  orders, tool_quals (also run by Dev Services as init script)
+  db/fixture.sql                 site T rows (filter cases), sites A/B/C line LM rows (matrix)
+  shadow/planning-fixture.sql    rows relative to SYSDATE, inserted by the shadow test itself
+  shadow/legacy.sha256           recorded hashes of legacy/ sources
+
+DEPENDENCIES (A --> B: A imports B; -/-> : forbidden and enforced)
+------------------------------------------------------------------
+
+  capability.filter  --> core
+  capability.policy  --> core, core.planning        (policy interface and row type)
+  core.planning      --> core
+  core (Resolver, Beans) --> core.profile           (accepted package cycle: core.profile --> core
+                                                      contracts; contracts are leaf types)
+  core.profile       --> core                       (contracts only)
+
+  core               -/-> capability, ext            ArchitectureTest rule 1 (hard rule 2)
+  core.planning, capability -/-> core.profile        ArchitectureTest rule 2 (importable internals)
+  src/main           -/-> src/test                   Maven classpath, compile error (legacy unreachable)
+  legacy             -/-> core, capability           ArchitectureTest rule 4 (legacy stays a faithful copy)
+  anything but shadow -/-> legacy                    ArchitectureTest rule 3
+  site-config: no code. Read at startup by core.profile via loadProfileDocument(), the one loader,
+  also used by ProfileMatrixTest and the site-literal scan.
+
+RUNTIME FLOW (3 files each)
+---------------------------
+
+  startup: Beans.resolver --> Profile.loadProfileDocument --> ProfileCompiler.compile --> Resolver(sites, jdbi)
+  request: PlanningFlow.run --> Resolver.select / Resolver.policy --> (CompiledSite, prepared at startup)
+
+AGENT-FACING DOCS (repo root and docs/)
+---------------------------------------
+
+  AGENTS.md                      one screen: where things are, 6 recipes, the "never" list; every rule
+                                 names the test that enforces it or says "review only" (sketch/docs/AGENTS.md)
+  GLOSSARY.md                    domain terms only, no class names (term list in sketch/docs/layout.txt)
+  docs/spec.md                   the contract (exists)
+  docs/adr/0001..0005            the hard-to-reverse choices (list in sketch/docs/layout.txt)
+  docs/migration/planning.md     legacy A/B/C side by side + classification table D1..D7; every
+                                 ExpectedDifference cites a row here
+  docs/design/                   arena artifacts; not needed to make a change
+
+READING ORDER (about 35 minutes)
+--------------------------------
+
+  rationale.md
+  sketch/src/main/kotlin/com/example/fab/core/Contracts.kt, Resolver.kt
+  sketch/src/main/kotlin/com/example/fab/core/planning/*
+  sketch/src/main/resources/site-config/site-profiles.yaml
+  sketch/src/main/kotlin/com/example/fab/core/profile/*
+  sketch/src/main/kotlin/com/example/fab/capability/**
+  sketch/src/test/kotlin/com/example/fab/legacy/**
+  sketch/src/test/kotlin/com/example/fab/shadow/*
+  sketch/src/test/kotlin/com/example/fab/contract/*
+  sketch/test-map.txt, sketch/pom.xml, sketch/docs/*
