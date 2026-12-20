@@ -13,7 +13,7 @@ import jakarta.validation.constraints.Min
  * a LocalDateTime arrives as TIMESTAMP, and without the CAST Oracle would convert the column side and
  * skip the index. Check the column type before you copy this: a TIMESTAMP column compares directly.
  * Legacy D2: `o.due_date <= SYSDATE + 7` (A), `+ 14` (B). Same inclusive bound.
- * Tests: contract/OrderFilterContractTest (rows), capability/filter/DueWithinDaysTimeTest (boundary,
+ * Tests: contract/OrderFilterContractIT (rows), capability/filter/DueWithinDaysTimeIT (boundary,
  * JVM zone, plan).
  */
 

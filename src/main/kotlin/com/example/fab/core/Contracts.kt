@@ -54,7 +54,7 @@ object NoParams
  * - [binds] never holds a Collection; [listBinds] values are non-empty and at most 1000 long;
  * - [sql] holds no quote (a quoted literal is an unbound value), no database clock, no JOIN keyword.
  * Not checkable at startup, so tested: [sql] is the same string for the same params whatever the
- * QueryContext holds (hard rule 7; OrderFilterContractTest.sqlTextIsStable).
+ * QueryContext holds (hard rule 7; OrderFilterContractIT.sqlTextIsStable).
  */
 data class SqlFragment(
     val sql: String,
@@ -76,7 +76,7 @@ data class SqlFragment(
  *
  * Register with @ApplicationScoped; the Resolver collects all filters through CDI.
  * To add one: copy the nearest example in capability/filter and add a FilterCase in
- * contract/OrderFilterContractTest.kt (everyFilterHasACase fails until you do).
+ * contract/OrderFilterContractIT.kt (everyFilterHasACase fails until you do).
  */
 interface OrderFilter<P : Any> : Variant<P> {
     fun toSql(params: P, ctx: QueryContext, ns: String): SqlFragment
@@ -103,7 +103,7 @@ abstract class PolicyPoint<T : Any>(val name: String, val type: KClass<T>) {
  * Config-time side of a policy. The Resolver calls [bind] once per site at startup and caches the
  * result per (site, [point]); callers get a `T` with no params and no casts.
  *
- * Core ships a default factory for every point, next to the point (PolicyContractTest fails a point
+ * Core ships a default factory for every point, next to the point (PolicyContractIT fails a point
  * without one). Which factory a site uses, default included, is named in the profile only.
  * Factories and bound policies are stateless and thread-safe.
  */

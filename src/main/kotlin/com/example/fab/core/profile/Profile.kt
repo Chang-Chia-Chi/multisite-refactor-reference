@@ -1,5 +1,6 @@
 package com.example.fab.core.profile
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.core.StreamReadFeature
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
@@ -55,9 +56,14 @@ internal val strictMapper: ObjectMapper = YAMLMapper.builder()
 /** Canonical JSON for explain(): one line per params value. */
 internal val jsonMapper: ObjectMapper = ObjectMapper().registerModule(KotlinModule.Builder().build())
 
-internal fun parseProfile(yaml: String): ProfileDocument = strictMapper.readValue(yaml)
+/** Parse errors (unknown field, duplicate key, wrong shape) become a ProfileException like every other. */
+internal fun parseProfile(yaml: String): ProfileDocument = try {
+    strictMapper.readValue(yaml)
+} catch (e: JsonProcessingException) {
+    throw ProfileException(listOf("$PROFILE_RESOURCE: ${e.originalMessage} (${e.location?.let { "line ${it.lineNr}" }})"))
+}
 
-/** The one loader. Used by startup, ProfileMatrixTest and the site-literal scan: one list of sites. */
+/** The one loader. Used by startup, ProfileMatrixIT and the site-literal scan: one list of sites. */
 internal fun loadProfileDocument(): ProfileDocument {
     val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(PROFILE_RESOURCE)
         ?: ProfileDocument::class.java.classLoader.getResourceAsStream(PROFILE_RESOURCE)

@@ -10,7 +10,7 @@ import jakarta.enterprise.context.ApplicationScoped
  * Example of: a policy factory WITHOUT params. Sibling with params: PriorityBandFactory.
  * Legacy D6, site B branch of `when (site)`: earliest due date first, higher priority on equal dates.
  * The id tie-break is new but changes nothing on legacy input (it arrives ORDER BY o.id and the sort
- * is stable); PlanningShadowTest.sequenceMatchesLegacySort proves that.
+ * is stable); PlanningShadowIT.sequenceMatchesLegacySort proves that.
  */
 
 @ApplicationScoped

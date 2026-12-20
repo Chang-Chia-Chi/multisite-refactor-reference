@@ -109,7 +109,7 @@ internal fun composeSql(spec: OrderQuerySpec<*, *>, fragments: List<SqlFragment>
 
 /**
  * The fragment rules of SqlFragment's KDoc, as error strings (empty list = fine). Shared by compile()
- * and OrderFilterContractTest so the rule lives once.
+ * and OrderFilterContractIT so the rule lives once.
  */
 internal fun checkFragment(f: SqlFragment, ns: String): List<String> {
     val e = mutableListOf<String>()

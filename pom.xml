@@ -2,10 +2,12 @@
 <!--
   One Maven module (spec CORE 1; O11 skipped, see docs/adr). Build with the wrapper only: ./mvnw
 
-  Two test runs, split by the JUnit tag "oracle":
-    ./mvnw test     pure tests only (no Docker): compiler, composer, shadow core, contracts, scans
-    ./mvnw verify   pure tests, then every @Tag("oracle") test against an Oracle Free container that
-                    Quarkus Dev Services starts for this run (needs Docker running)
+  Two test runs, split by class name:
+    ./mvnw test     *Test classes: pure (no Docker): compiler, composer, shadow core, contracts, scans
+    ./mvnw verify   then *IT classes: @QuarkusTest against an Oracle Free container that Quarkus Dev
+                    Services starts for this run (needs Docker running)
+  Split by name, not by JUnit tag: Quarkus 3.24 builds the app (and starts Dev Services) when JUnit
+  merely loads a @QuarkusTest class, before tag filtering applies. See docs/design/implementation-notes.md.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -89,6 +91,8 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire.version}</version>
         <configuration>
+          <!-- English Bean Validation messages whatever the machine locale; tests assert on them. -->
+          <argLine>-Duser.language=en -Duser.country=US</argLine>
           <systemPropertyVariables>
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
           </systemPropertyVariables>
@@ -97,7 +101,7 @@
           <!-- `test` phase: pure tests only, so the build is useful without Docker. -->
           <execution>
             <id>default-test</id>
-            <configuration><excludedGroups>oracle</excludedGroups></configuration>
+            <configuration><excludes><exclude>**/*IT.java</exclude></excludes></configuration>
           </execution>
           <!-- `integration-test` phase (part of verify): the Oracle tests, one Quarkus app, one container. -->
           <execution>
@@ -105,7 +109,7 @@
             <phase>integration-test</phase>
             <goals><goal>test</goal></goals>
             <configuration>
-              <groups>oracle</groups>
+              <includes><include>**/*IT.java</include></includes>
               <reportsDirectory>${project.build.directory}/surefire-reports-oracle</reportsDirectory>
             </configuration>
           </execution>
