@@ -12,34 +12,44 @@ sealed interface RowDiff {
     data class Duplicated(override val orderId: Long, val legacyCount: Int) : RowDiff
 }
 
+sealed interface Proof {
+    data object Proved : Proof
+
+    data class Refused(val reason: String) : Proof
+}
+
 sealed interface MigrationChange {
     val classification: String
 
-    fun prove(d: RowDiff, ev: Evidence): String?
+    fun prove(d: RowDiff, ev: Evidence): Proof
 
     data class BugFixMovedToCore(val conjunct: String) : MigrationChange {
         override val classification = "D1: bug fix present in some sites, merged into core for all sites"
-        override fun prove(d: RowDiff, ev: Evidence): String? = when {
-            d !is RowDiff.OnlyLegacy -> "not a row only legacy returns"
-            conjunct !in ev.productionSql -> "production SQL does not contain `$conjunct`"
-            ev.rowSatisfies(d.orderId, conjunct) -> "the row satisfies `$conjunct`, so the fix does not drop it"
-            else -> null
+        override fun prove(d: RowDiff, ev: Evidence): Proof = when {
+            d !is RowDiff.OnlyLegacy -> Proof.Refused("not a row only legacy returns")
+            conjunct !in ev.productionSql -> Proof.Refused("production SQL does not contain `$conjunct`")
+            ev.rowSatisfies(d.orderId, conjunct) -> Proof.Refused("the row satisfies `$conjunct`, so the fix does not drop it")
+            else -> Proof.Proved
         }
     }
 
     data object JoinDuplicatesRemoved : MigrationChange {
         override val classification = "D9: migration artifact, JOIN row multiplication removed"
-        override fun prove(d: RowDiff, ev: Evidence): String? =
-            if (d is RowDiff.Duplicated) null else "not a row both sides return with legacy repeating it"
+        override fun prove(d: RowDiff, ev: Evidence): Proof {
+            if (d !is RowDiff.Duplicated) return Proof.Refused("not a row both sides return with legacy repeating it")
+            val rows = ev.orderRowsWithId(d.orderId)
+            return if (rows == 1) Proof.Proved
+            else Proof.Refused("orders holds $rows rows with id ${d.orderId}, so the repetition is not only the legacy JOIN")
+        }
     }
 
     data object BoundNowReplacesSysdate : MigrationChange {
         override val classification = "D8: migration artifact, SYSDATE at execution replaced by one bound now"
-        override fun prove(d: RowDiff, ev: Evidence): String? {
-            if (d is RowDiff.Duplicated) return "membership agrees; not a time difference"
+        override fun prove(d: RowDiff, ev: Evidence): Proof {
+            if (d is RowDiff.Duplicated) return Proof.Refused("membership agrees; not a time difference")
             val inLegacy = d is RowDiff.OnlyLegacy
             val inNewAtLegacyNow = d.orderId in ev.newIdsAt(ev.legacyNow)
-            return if (inNewAtLegacyNow == inLegacy) null else "still differs with now = legacy SYSDATE ${ev.legacyNow}"
+            return if (inNewAtLegacyNow == inLegacy) Proof.Proved else Proof.Refused("still differs with now = legacy SYSDATE ${ev.legacyNow}")
         }
     }
 }
@@ -49,6 +59,7 @@ class Evidence(
     val productionSql: String,
     private val rerunAt: (LocalDateTime) -> Set<Long>,
     val rowSatisfies: (orderId: Long, condition: String) -> Boolean,
+    val orderRowsWithId: (orderId: Long) -> Int,
 ) {
     private val reruns = HashMap<LocalDateTime, Set<Long>>()
 
@@ -80,7 +91,7 @@ class ShadowReport(
                 is Verdict.Explained -> appendLine("  explained ${v.diff} by ${v.by} [${v.by.classification}]")
                 is Verdict.Unexplained -> {
                     appendLine("  UNEXPLAINED ${v.diff}")
-                    v.refusals.forEach { (c, why) -> appendLine("    $c: $why") }
+                    v.refusals.forEach { (c, why) -> appendLine("    $c refused: $why") }
                 }
             }
         }
@@ -101,9 +112,10 @@ object Shadow {
             (n.keys - l.keys).map { RowDiff.OnlyNew(it) } +
             l.filter { (id, c) -> c > 1 && id in n }.map { (id, c) -> RowDiff.Duplicated(id, c) }
         val verdicts = diffs.sortedBy { it.orderId }.map { d ->
-            val tries = declared.associateWith { it.prove(d, ev) }
-            tries.entries.firstOrNull { it.value == null }?.let { Verdict.Explained(d, it.key) }
-                ?: Verdict.Unexplained(d, tries.mapValues { it.value!! })
+            val proofs = declared.associateWith { it.prove(d, ev) }
+            val provedBy = proofs.entries.firstOrNull { it.value == Proof.Proved }?.key
+            provedBy?.let { Verdict.Explained(d, it) }
+                ?: Verdict.Unexplained(d, proofs.mapNotNull { (c, p) -> (p as? Proof.Refused)?.let { c to it.reason } }.toMap())
         }
         val idle = declared - verdicts.filterIsInstance<Verdict.Explained>().map { it.by }.toSet()
         val matched = (l.keys intersect n.keys).count { l[it] == 1 }

@@ -15,11 +15,20 @@ class ShadowTest {
     private val legacyNow = LocalDateTime.of(2030, 1, 15, 8, 0)
     private val fix = BugFixMovedToCore("o.is_deleted = 'N'")
 
-    private fun evidence(sql: String = "SELECT ... WHERE o.site = :site AND o.is_deleted = 'N' AND (...)") = Evidence(
+    private val legacyRepeated = 2L
+    private val deleted = 3L
+    private val dueAtLegacyNowOnly = 5L
+    private val newOnly = 6L
+
+    private fun evidence(
+        sql: String = "SELECT ... WHERE o.site = :site AND o.is_deleted = 'N' AND (...)",
+        orderRowsWithId: (Long) -> Int = { 1 },
+    ) = Evidence(
         legacyNow = legacyNow,
         productionSql = sql,
-        rerunAt = { now -> if (now == legacyNow) setOf(1L, 2L, 5L) else setOf(1L, 2L) },
-        rowSatisfies = { id, _ -> id !in setOf(3L, 4L) },
+        rerunAt = { now -> if (now == legacyNow) setOf(1L, legacyRepeated, dueAtLegacyNowOnly) else setOf(1L, legacyRepeated) },
+        rowSatisfies = { id, _ -> id != deleted },
+        orderRowsWithId = orderRowsWithId,
     )
 
     @Test fun identicalSidesAreClean() {
@@ -29,10 +38,18 @@ class ShadowTest {
     }
 
     @Test fun eachChangeProvesItsOwnCase() {
-        val r = Shadow.compare("S", listOf(1, 2, 2, 3, 5), listOf(1, 2), setOf(fix, JoinDuplicatesRemoved, BoundNowReplacesSysdate), evidence())
+        val legacy = listOf(1L, legacyRepeated, legacyRepeated, deleted, dueAtLegacyNowOnly)
+        val r = Shadow.compare("S", legacy, listOf(1L, legacyRepeated), setOf(fix, JoinDuplicatesRemoved, BoundNowReplacesSysdate), evidence())
         r.assertClean()
         val by = r.verdicts.associate { it.diff.orderId to (it as Verdict.Explained).by }
-        assertEquals(mapOf(2L to JoinDuplicatesRemoved, 3L to fix, 5L to BoundNowReplacesSysdate), by)
+        assertEquals(mapOf(legacyRepeated to JoinDuplicatesRemoved, deleted to fix, dueAtLegacyNowOnly to BoundNowReplacesSysdate), by)
+    }
+
+    @Test fun aRepeatedIdWithTwoOrderRowsIsNotAJoinArtifact() {
+        val ev = evidence(orderRowsWithId = { 2 })
+        val r = Shadow.compare("S", listOf(1L, legacyRepeated, legacyRepeated), listOf(1L, legacyRepeated), setOf(JoinDuplicatesRemoved), ev)
+        assertFalse(r.clean)
+        assertTrue("2 rows" in (r.verdicts.single() as Verdict.Unexplained).refusals.getValue(JoinDuplicatesRemoved), r.render())
     }
 
     @Test fun anUndeclaredDifferenceFailsWithTheRefusals() {
@@ -44,7 +61,7 @@ class ShadowTest {
     }
 
     @Test fun aFixProductionDoesNotApplyExplainsNothing() {
-        val r = Shadow.compare("S", listOf(1, 3), listOf(1), setOf(fix), evidence(sql = "SELECT ... WHERE o.site = :site"))
+        val r = Shadow.compare("S", listOf(1L, deleted), listOf(1), setOf(fix), evidence(sql = "SELECT ... WHERE o.site = :site"))
         assertFalse(r.clean)
         assertTrue("does not contain" in (r.verdicts.single() as Verdict.Unexplained).refusals.getValue(fix))
     }
@@ -67,9 +84,9 @@ class ShadowTest {
     }
 
     @Test fun onlyNewRowsNeedTheTimeProof() {
-        val ev = Evidence(legacyNow, "", { setOf(1L) }, { _, _ -> true })
-        Shadow.compare("S", listOf(1), listOf(1, 6), setOf(BoundNowReplacesSysdate), ev).assertClean()
-        val ev2 = Evidence(legacyNow, "", { setOf(1L, 6L) }, { _, _ -> true })
-        assertFalse(Shadow.compare("S", listOf(1), listOf(1, 6), setOf(BoundNowReplacesSysdate), ev2).clean)
+        val notSelectedAtLegacyNow = Evidence(legacyNow, "", { setOf(1L) }, { _, _ -> true }, { 1 })
+        Shadow.compare("S", listOf(1), listOf(1L, newOnly), setOf(BoundNowReplacesSysdate), notSelectedAtLegacyNow).assertClean()
+        val selectedAtLegacyNow = Evidence(legacyNow, "", { setOf(1L, newOnly) }, { _, _ -> true }, { 1 })
+        assertFalse(Shadow.compare("S", listOf(1), listOf(1L, newOnly), setOf(BoundNowReplacesSysdate), selectedAtLegacyNow).clean)
     }
 }

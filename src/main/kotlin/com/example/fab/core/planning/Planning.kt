@@ -48,6 +48,15 @@ class PlanningFlow(
 
 fun allocate(sequenced: List<PlanningOrder>, capacity: Int): AllocationPlan {
     var left = capacity
-    val (taken, skipped) = sequenced.partition { o -> (o.qty <= left).also { if (it) left -= o.qty } }
-    return AllocationPlan(taken.map { it.id }, skipped.map { it.id })
+    val allocated = mutableListOf<Long>()
+    val skipped = mutableListOf<Long>()
+    for (order in sequenced) {
+        if (order.qty > left) {
+            skipped += order.id
+            continue
+        }
+        allocated += order.id
+        left -= order.qty
+    }
+    return AllocationPlan(allocated, skipped)
 }

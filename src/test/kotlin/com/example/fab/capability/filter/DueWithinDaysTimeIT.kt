@@ -23,16 +23,17 @@ class DueWithinDaysTimeIT {
     @Inject lateinit var validator: Validator
 
     private fun boundaryIds() =
-        probeSelect(filters.toList(), validator, jdbi, "due-within-days", DueWithinDaysParams(7), FIXED_NOW).toSet() intersect setOf(111L, 112L, 113L)
+        probeSelect(filters.toList(), validator, jdbi, "due-within-days", DueWithinDaysParams(7), FIXED_NOW).toSet() intersect
+            setOf(SECOND_BEFORE_CUTOFF, AT_CUTOFF, SECOND_AFTER_CUTOFF)
 
-    @Test fun boundaryRows() = assertEquals(setOf(111L, 112L), boundaryIds())
+    @Test fun boundaryRows() = assertEquals(setOf(SECOND_BEFORE_CUTOFF, AT_CUTOFF), boundaryIds())
 
     @Test fun resultDoesNotShiftWithJvmZone() {
         val original = TimeZone.getDefault()
         try {
             for (zone in listOf("UTC", "Asia/Taipei")) {
                 TimeZone.setDefault(TimeZone.getTimeZone(zone))
-                assertEquals(setOf(111L, 112L), boundaryIds(), "JVM zone $zone")
+                assertEquals(setOf(SECOND_BEFORE_CUTOFF, AT_CUTOFF), boundaryIds(), "JVM zone $zone")
             }
         } finally {
             TimeZone.setDefault(original)
@@ -56,5 +57,11 @@ class DueWithinDaysTimeIT {
         h.execute("EXPLAIN PLAN SET STATEMENT_ID = '$id' FOR $sql")
         h.createQuery("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', '$id', 'BASIC +PREDICATE'))")
             .mapTo(String::class.java).list().joinToString("\n")
+    }
+
+    private companion object {
+        const val SECOND_BEFORE_CUTOFF = 111L
+        const val AT_CUTOFF = 112L
+        const val SECOND_AFTER_CUTOFF = 113L
     }
 }

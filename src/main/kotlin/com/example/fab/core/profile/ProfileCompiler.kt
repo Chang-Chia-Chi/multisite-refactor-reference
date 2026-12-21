@@ -113,99 +113,103 @@ internal fun checkFragment(f: SqlFragment, ns: String): List<String> {
 
 private class ParsedUse(val key: String, val index: Int, val enabled: Boolean, val params: Any?)
 
+private class ParsedLayer(val filters: Map<String, List<ParsedUse>>, val policies: Map<String, ParsedUse>)
+
 private class Entry(val key: String, val params: Any, val source: String)
+
+private class MergedSite(val filters: Map<String, List<Entry>>, val policies: Map<String, Entry>)
 
 internal fun compile(doc: ProfileDocument, registry: Registry, validator: Validator): Map<String, CompiledSite> {
     val errors = registry.errors.toMutableList()
     if (doc.sites.isEmpty()) errors += "sites: no site declared"
-
-    fun parseLayer(name: String, layer: Layer): Pair<Map<String, List<ParsedUse>>, Map<String, ParsedUse>> {
-        val filters = layer.orderFilters.mapValues { (module, uses) ->
-            val at = "$name.orderFilters.$module"
-            if (module !in registry.specs) errors += "$at: no module '$module' (known: ${registry.specs.keys})"
-            uses.groupBy { it.use }.filterValues { it.size > 1 }.keys.forEach { errors += "$at: '$it' appears twice in one layer" }
-            uses.mapIndexedNotNull { i, u ->
-                val path = "$at[$i] (${u.use})"
-                val filter = registry.filters[u.use]
-                when {
-                    filter == null -> { errors += "$at[$i]: unknown filter '${u.use}' (known: ${registry.filters.keys})"; null }
-                    !u.enabled && name == "default" -> { errors += "$path: enabled: false in default has nothing to remove"; null }
-                    !u.enabled && u.params != null -> { errors += "$path: a disabling entry takes no params"; null }
-                    !u.enabled -> ParsedUse(u.use, i, false, null)
-                    else -> ParsedUse(u.use, i, true, parseParams(filter, u.params, path, validator, errors))
-                }
-            }
-        }
-        val policies = layer.policies.mapNotNull { (point, p) ->
-            val at = "$name.policies.$point"
-            val factory = registry.factories[point]?.get(p.use)
-            when {
-                point !in registry.points -> { errors += "$at: unknown policy point (known: ${registry.points.keys})"; null }
-                factory == null -> { errors += "$at: unknown factory '${p.use}' (known: ${registry.factories[point]?.keys})"; null }
-                else -> point to ParsedUse(p.use, 0, true, parseParams(factory, p.params, "$at (${p.use})", validator, errors))
-            }
-        }.toMap()
-        return filters to policies
-    }
-
-    val (defaultFilters, defaultPolicies) = parseLayer("default", doc.default)
-    val siteLayers = doc.sites.mapValues { (id, layer) -> parseLayer("sites.$id", layer) }
-
-    val merged = siteLayers.mapValues { (id, layer) ->
-        val src = "sites.$id"
-        val filters = registry.specs.keys.associateWith { module ->
-            // LinkedHashMap.put on an existing key keeps its position: override in place.
-            val m = LinkedHashMap<String, Entry>()
-            defaultFilters[module].orEmpty().forEach { m[it.key] = Entry(it.key, it.params ?: Unit, "default") }
-            layer.first[module].orEmpty().forEach { u ->
-                if (!u.enabled) {
-                    if (m.remove(u.key) == null) errors += "$src.orderFilters.$module[${u.index}]: enabled: false but '${u.key}' is not inherited"
-                } else {
-                    m[u.key] = Entry(u.key, u.params ?: Unit, src)
-                }
-            }
-            m.values.toList()
-        }
-        val policies = LinkedHashMap<String, Entry>()
-        defaultPolicies.forEach { (point, u) -> policies[point] = Entry(u.key, u.params ?: Unit, "default") }
-        layer.second.forEach { (point, u) -> policies[point] = Entry(u.key, u.params ?: Unit, src) }
-        (registry.points.keys - policies.keys).forEach { errors += "$src.policies: no factory chosen for point '$it' (name one in default or here)" }
-        filters to policies
-    }
+    val default = parseLayer("default", doc.default, registry, validator, errors)
+    val siteLayers = doc.sites.mapValues { (id, layer) -> parseLayer("sites.$id", layer, registry, validator, errors) }
+    val merged = siteLayers.mapValues { (id, layer) -> mergeSite(id, default, layer, registry, errors) }
     if (errors.isNotEmpty()) throw ProfileException(errors)
-
-    val compiled = merged.mapValues { (id, m) ->
-        val (filters, policies) = m
-        val bound = policies.mapValues { (point, e) ->
-            val factory = registry.factories.getValue(point).getValue(e.key)
-            try {
-                bindPolicy(factory, e.params)
-            } catch (ex: Exception) {
-                errors += "sites.$id.policies.$point (${e.key}): bind failed: ${ex.message}"
-                Unit
-            }
-        }
-        val queries = filters.mapValues { (module, entries) ->
-            val spec = registry.specs.getValue(module)
-            val boundFilters = entries.mapIndexed { i, e -> bindFilter(registry.filters.getValue(e.key), e.params, "f$i") }
-            val fragments = boundFilters.map { it.fragment(STARTUP_CTX) }
-            fragments.forEachIndexed { i, f ->
-                checkFragment(f, boundFilters[i].ns).forEach { errors += "sites.$id $module ${entries[i].key}: $it" }
-            }
-            val names = fragments.flatMap { it.binds.keys + it.listBinds.keys } + requestBindNames(spec) + "site"
-            names.groupBy { it }.filterValues { it.size > 1 }.keys.forEach { errors += "sites.$id $module: bind name '$it' collides" }
-            CompiledQuery(boundFilters, composeSql(spec, fragments))
-        }
-        val explain = EffectiveProfile(
-            siteId = id,
-            orderFilters = filters.mapValues { (_, es) -> es.map { EffectiveEntry(it.key, paramsJson(it.params), it.source) } },
-            policies = policies.mapValues { (_, e) -> EffectiveEntry(e.key, paramsJson(e.params), e.source) },
-            sql = queries.mapValues { it.value.sql },
-        )
-        CompiledSite(id, queries, bound, explain)
-    }
+    val compiled = merged.mapValues { (id, site) -> bindAndCompose(id, site, registry, errors) }
     if (errors.isNotEmpty()) throw ProfileException(errors)
     return compiled
+}
+
+private fun parseLayer(name: String, layer: Layer, registry: Registry, validator: Validator, errors: MutableList<String>): ParsedLayer {
+    val filters = layer.orderFilters.mapValues { (module, uses) ->
+        val at = "$name.orderFilters.$module"
+        if (module !in registry.specs) errors += "$at: no module '$module' (known: ${registry.specs.keys})"
+        uses.groupBy { it.use }.filterValues { it.size > 1 }.keys.forEach { errors += "$at: '$it' appears twice in one layer" }
+        uses.mapIndexedNotNull { i, u ->
+            val path = "$at[$i] (${u.use})"
+            val filter = registry.filters[u.use]
+            when {
+                filter == null -> { errors += "$at[$i]: unknown filter '${u.use}' (known: ${registry.filters.keys})"; null }
+                !u.enabled && name == "default" -> { errors += "$path: enabled: false in default has nothing to remove"; null }
+                !u.enabled && u.params != null -> { errors += "$path: a disabling entry takes no params"; null }
+                !u.enabled -> ParsedUse(u.use, i, false, null)
+                else -> ParsedUse(u.use, i, true, parseParams(filter, u.params, path, validator, errors))
+            }
+        }
+    }
+    val policies = layer.policies.mapNotNull { (point, p) ->
+        val at = "$name.policies.$point"
+        val factory = registry.factories[point]?.get(p.use)
+        when {
+            point !in registry.points -> { errors += "$at: unknown policy point (known: ${registry.points.keys})"; null }
+            factory == null -> { errors += "$at: unknown factory '${p.use}' (known: ${registry.factories[point]?.keys})"; null }
+            else -> point to ParsedUse(p.use, 0, true, parseParams(factory, p.params, "$at (${p.use})", validator, errors))
+        }
+    }.toMap()
+    return ParsedLayer(filters, policies)
+}
+
+private fun mergeSite(id: String, default: ParsedLayer, site: ParsedLayer, registry: Registry, errors: MutableList<String>): MergedSite {
+    val src = "sites.$id"
+    val filters = registry.specs.keys.associateWith { module ->
+        // LinkedHashMap.put on an existing key keeps its position: override in place.
+        val m = LinkedHashMap<String, Entry>()
+        default.filters[module].orEmpty().forEach { m[it.key] = Entry(it.key, it.params ?: Unit, "default") }
+        site.filters[module].orEmpty().forEach { u ->
+            if (!u.enabled) {
+                if (m.remove(u.key) == null) errors += "$src.orderFilters.$module[${u.index}]: enabled: false but '${u.key}' is not inherited"
+            } else {
+                m[u.key] = Entry(u.key, u.params ?: Unit, src)
+            }
+        }
+        m.values.toList()
+    }
+    val policies = LinkedHashMap<String, Entry>()
+    default.policies.forEach { (point, u) -> policies[point] = Entry(u.key, u.params ?: Unit, "default") }
+    site.policies.forEach { (point, u) -> policies[point] = Entry(u.key, u.params ?: Unit, src) }
+    (registry.points.keys - policies.keys).forEach { errors += "$src.policies: no factory chosen for point '$it' (name one in default or here)" }
+    return MergedSite(filters, policies)
+}
+
+private fun bindAndCompose(id: String, site: MergedSite, registry: Registry, errors: MutableList<String>): CompiledSite {
+    val bound = site.policies.mapValues { (point, e) ->
+        val factory = registry.factories.getValue(point).getValue(e.key)
+        try {
+            bindPolicy(factory, e.params)
+        } catch (ex: Exception) {
+            errors += "sites.$id.policies.$point (${e.key}): bind failed: ${ex.message}"
+            Unit
+        }
+    }
+    val queries = site.filters.mapValues { (module, entries) ->
+        val spec = registry.specs.getValue(module)
+        val boundFilters = entries.mapIndexed { i, e -> bindFilter(registry.filters.getValue(e.key), e.params, "f$i") }
+        val fragments = boundFilters.map { it.fragment(STARTUP_CTX) }
+        fragments.forEachIndexed { i, f ->
+            checkFragment(f, boundFilters[i].ns).forEach { errors += "sites.$id $module ${entries[i].key}: $it" }
+        }
+        val names = fragments.flatMap { it.binds.keys + it.listBinds.keys } + requestBindNames(spec) + "site"
+        names.groupBy { it }.filterValues { it.size > 1 }.keys.forEach { errors += "sites.$id $module: bind name '$it' collides" }
+        CompiledQuery(boundFilters, composeSql(spec, fragments))
+    }
+    val explain = EffectiveProfile(
+        siteId = id,
+        orderFilters = site.filters.mapValues { (_, es) -> es.map { EffectiveEntry(it.key, paramsJson(it.params), it.source) } },
+        policies = site.policies.mapValues { (_, e) -> EffectiveEntry(e.key, paramsJson(e.params), e.source) },
+        sql = queries.mapValues { it.value.sql },
+    )
+    return CompiledSite(id, queries, bound, explain)
 }
 
 private fun parseParams(v: Variant<*>, node: JsonNode?, path: String, validator: Validator, errors: MutableList<String>): Any? {

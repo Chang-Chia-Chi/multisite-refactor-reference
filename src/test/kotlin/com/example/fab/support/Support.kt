@@ -37,7 +37,7 @@ object ProbeQuery : OrderQuerySpec<String, ProbeRow> {
 
 fun probeSelect(filters: List<OrderFilter<*>>, validator: Validator, jdbi: Jdbi, key: String, params: Any, now: LocalDateTime, line: String = "LF"): List<Long> {
     val use = FilterUse(key, if (params === NoParams) null else jsonMapper.valueToTree(params))
-    val doc = ProfileDocument(sites = mapOf("T" to Layer(orderFilters = mapOf("probe" to listOf(use)))))
+    val doc = ProfileDocument(sites = linkedMapOf("T" to Layer(orderFilters = linkedMapOf("probe" to listOf(use)))))
     val resolver = Resolver(compile(doc, Registry(filters, emptyList(), listOf(ProbeQuery)), validator), jdbi)
     return resolver.select(SiteContext("T"), QueryContext(now), ProbeQuery, line).map { it.id }
 }

@@ -47,7 +47,7 @@ class ProfileMatrixIT {
                 assertTrue(resolver.explain(site).sql.getValue(module).isNotBlank())
                 val ids = case.select(SiteContext(site))
                 assertTrue(ids.isNotEmpty(), "site $site selects nothing in $module: add fixture rows")
-                assertEquals(ids.sorted(), ids)
+                assertEquals(ids.sorted(), ids, "tail test: site $site $module rows are not in tail ORDER BY o.id order after the filters")
                 case.flow(site)
             }
         }

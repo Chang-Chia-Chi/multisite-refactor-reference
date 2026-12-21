@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.TestInstance
+import java.time.Duration
 import java.time.LocalDateTime
 
 @QuarkusTest
@@ -49,8 +50,14 @@ class PlanningShadowIT {
         "C" to setOf(DELETED_EXCLUDED, JoinDuplicatesRemoved),
     )
 
+    private lateinit var fixtureInsertedAt: LocalDateTime
+
     @BeforeAll fun fixture() {
         val text = javaClass.classLoader.getResource("shadow/planning-fixture.sql")!!.readText()
+        val boundaryRows = text.lines().zipWithNext().filter { (row, _) -> "X BoundNowReplacesSysdate" in row }.map { it.second }
+        val margin = "- ${BOUNDARY_ROW_MARGIN.toHours()}/24,"
+        assertTrue(boundaryRows.isNotEmpty() && boundaryRows.all { margin in it }, "boundary rows must set due = SYSDATE + window $margin")
+        fixtureInsertedAt = sysdate()
         val statements = text.lines().filterNot { it.trimStart().startsWith("--") }.joinToString("\n")
             .split(Regex(""";\s*\n""")).map { it.trim().removeSuffix(";") }.filter { it.isNotBlank() }
         jdbi.useHandle<Exception> { h -> statements.forEach { h.execute(it) } }
@@ -63,13 +70,15 @@ class PlanningShadowIT {
 
     @TestFactory fun shadowMatchesLegacy(): List<DynamicTest> = legacy.keys.map { site ->
         dynamicTest(site) {
-            val (legacyRows, legacyNow) = pinned { asSite(site) { legacy.getValue(site)(LINE) } }
+            val (legacyRows, legacyNow) = atStableSysdate { asSite(site) { legacy.getValue(site)(LINE) } }
+            assertTrue(Duration.between(fixtureInsertedAt, legacyNow) < MAX_TIME_SINCE_FIXTURE, "ran too long after the fixture; SKEW no longer holds")
             val newIds = selectAt(site, legacyNow.minus(SKEW))
             val ev = Evidence(
                 legacyNow = legacyNow,
                 productionSql = resolver.explain(site).sql.getValue(spec.module),
                 rerunAt = { now -> selectAt(site, now).toSet() },
                 rowSatisfies = ::rowSatisfies,
+                orderRowsWithId = ::orderRowsWithId,
             )
             val report = Shadow.compare(site, legacyRows.map { it.id }, newIds, declared.getValue(site), ev)
             println(report.render())
@@ -95,7 +104,7 @@ class PlanningShadowIT {
         try { return block() } finally { SiteHolder.clear() }
     }
 
-    private fun <T> pinned(block: () -> T): Pair<T, LocalDateTime> {
+    private fun <T> atStableSysdate(block: () -> T): Pair<T, LocalDateTime> {
         repeat(5) {
             val before = sysdate()
             val result = block()
@@ -112,9 +121,15 @@ class PlanningShadowIT {
         h.createQuery("SELECT COUNT(*) FROM orders o WHERE o.id = :id AND ($condition)").bind("id", id).mapTo(Int::class.java).one() == 1
     }
 
+    private fun orderRowsWithId(id: Long): Int = jdbi.withHandle<Int, Exception> { h ->
+        h.createQuery("SELECT COUNT(*) FROM orders o WHERE o.id = :id").bind("id", id).mapTo(Int::class.java).one()
+    }
+
     private companion object {
         const val LINE = "LS"
-        val SKEW: java.time.Duration = java.time.Duration.ofHours(2)
+        val BOUNDARY_ROW_MARGIN: Duration = Duration.ofHours(1)
+        val MAX_TIME_SINCE_FIXTURE: Duration = Duration.ofHours(1)
+        val SKEW: Duration = BOUNDARY_ROW_MARGIN + MAX_TIME_SINCE_FIXTURE
         val DELETED_EXCLUDED = BugFixMovedToCore("o.is_deleted = 'N'")
     }
 }

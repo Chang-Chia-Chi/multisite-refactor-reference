@@ -15,12 +15,12 @@ internal const val PROFILE_RESOURCE = "site-config/site-profiles.yaml"
 
 internal data class ProfileDocument(
     val default: Layer = Layer(),
-    val sites: Map<String, Layer>,
+    val sites: LinkedHashMap<String, Layer>,
 )
 
 internal data class Layer(
-    val orderFilters: Map<String, List<FilterUse>> = emptyMap(),
-    val policies: Map<String, PolicyUse> = emptyMap(),
+    val orderFilters: LinkedHashMap<String, List<FilterUse>> = LinkedHashMap(),
+    val policies: LinkedHashMap<String, PolicyUse> = LinkedHashMap(),
 )
 
 internal data class FilterUse(val use: String, val params: JsonNode? = null, val enabled: Boolean = true)

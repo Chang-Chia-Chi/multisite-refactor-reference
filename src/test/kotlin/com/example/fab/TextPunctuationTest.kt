@@ -25,11 +25,25 @@ class TextPunctuationTest {
         assertEquals(emptyList<String>(), bad)
     }
 
-    private fun forbidden(c: Char): Boolean = c.code in 0x2010..0x2027 ||
-        c.code in 0x2030..0x205E ||
-        c.code in 0x2190..0x21FF || c.code in 0x27F0..0x27FF || c.code in 0x2900..0x297F ||
-        c.code in 0x2500..0x259F ||
-        c.code in 0x3000..0x303F ||
-        c.code in 0xFF00..0xFF65 ||
-        c == '\u00AB' || c == '\u00BB' || c == '\u00A0'
+    private fun forbidden(c: Char): Boolean = FORBIDDEN_RANGES.any { c.code in it } || c in FORBIDDEN_SINGLES
+
+    private companion object {
+        val DASHES_QUOTES_BULLETS_ELLIPSIS = 0x2010..0x2027
+        val PRIMES_ANGLE_QUOTES_OTHER_PUNCTUATION = 0x2030..0x205E
+        val ARROWS = 0x2190..0x21FF
+        val SUPPLEMENTAL_ARROWS_A = 0x27F0..0x27FF
+        val SUPPLEMENTAL_ARROWS_B = 0x2900..0x297F
+        val BOX_DRAWING_AND_BLOCKS = 0x2500..0x259F
+        val CJK_PUNCTUATION = 0x3000..0x303F
+        val FULL_WIDTH_PUNCTUATION = 0xFF00..0xFF65
+        val FORBIDDEN_RANGES = listOf(
+            DASHES_QUOTES_BULLETS_ELLIPSIS, PRIMES_ANGLE_QUOTES_OTHER_PUNCTUATION,
+            ARROWS, SUPPLEMENTAL_ARROWS_A, SUPPLEMENTAL_ARROWS_B,
+            BOX_DRAWING_AND_BLOCKS, CJK_PUNCTUATION, FULL_WIDTH_PUNCTUATION,
+        )
+        const val LEFT_ANGLE_QUOTE = '\u00AB'
+        const val RIGHT_ANGLE_QUOTE = '\u00BB'
+        const val NO_BREAK_SPACE = '\u00A0'
+        val FORBIDDEN_SINGLES = setOf(LEFT_ANGLE_QUOTE, RIGHT_ANGLE_QUOTE, NO_BREAK_SPACE)
+    }
 }
