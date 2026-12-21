@@ -14,7 +14,8 @@ tests in seconds.
 - `core/Contracts.kt`: every type you implement or receive. Read its KDoc first.
 - `core/Resolver.kt`: the only service a module calls (`select`, `policy`; support uses `explain`).
 - `core/planning/`: the example module. Copy its shape for a new module.
-- `capability/filter/`, `capability/policy/`: shared variants. Each file says what it is an example of.
+- `capability/filter/`, `capability/policy/`: shared variants. The table in playbook step 3 says which
+  file is the example for which kind of legacy difference.
 - `entry/Entry.kt`: where a unit of work starts (site id resolved once, time read once).
 - `src/main/resources/site-config/site-profiles.yaml`: which variants each site uses.
 - `docs/migration/planning.md`: the legacy copies side by side and their classification.
@@ -40,7 +41,8 @@ Do one module at a time, and one or two low-difference sites first.
    - migration artifact (SYSDATE at execution, JOIN duplicates): no code, a MigrationChange in the
      shadow test (rows D8, D9).
    Report the table, the TimeSource choice and the OPTIONAL decisions before writing code.
-3. **Move.** Copy the nearest example and cite your row in a comment.
+3. **Move.** Copy the nearest example. Record where each row went in the "Where it went" column of
+   `docs/migration/<module>.md`, not in code comments (the code says what it does; the table says why).
 
    | You found | Write | Copy | Proven by |
    |---|---|---|---|
