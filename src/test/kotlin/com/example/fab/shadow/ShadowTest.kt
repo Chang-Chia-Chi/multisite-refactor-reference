@@ -10,13 +10,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.LocalDateTime
 
-/** The shadow core without a database: each proof accepts its own case and refuses the others. */
 class ShadowTest {
 
     private val legacyNow = LocalDateTime.of(2030, 1, 15, 8, 0)
     private val fix = BugFixMovedToCore("o.is_deleted = 'N'")
 
-    /** Rows 3 and 4 fail the fix; at legacy now the new query returns 1, 2 and 5. */
     private fun evidence(sql: String = "SELECT ... WHERE o.site = :site AND o.is_deleted = 'N' AND (...)") = Evidence(
         legacyNow = legacyNow,
         productionSql = sql,
@@ -31,7 +29,6 @@ class ShadowTest {
     }
 
     @Test fun eachChangeProvesItsOwnCase() {
-        // 3: deleted (only legacy). 2: legacy twice. 5: legacy saw it at its SYSDATE.
         val r = Shadow.compare("S", listOf(1, 2, 2, 3, 5), listOf(1, 2), setOf(fix, JoinDuplicatesRemoved, BoundNowReplacesSysdate), evidence())
         r.assertClean()
         val by = r.verdicts.associate { it.diff.orderId to (it as Verdict.Explained).by }
@@ -70,7 +67,6 @@ class ShadowTest {
     }
 
     @Test fun onlyNewRowsNeedTheTimeProof() {
-        // 6 is new only; at legacy now the new query does not return it, so legacy and new agree there.
         val ev = Evidence(legacyNow, "", { setOf(1L) }, { _, _ -> true })
         Shadow.compare("S", listOf(1), listOf(1, 6), setOf(BoundNowReplacesSysdate), ev).assertClean()
         val ev2 = Evidence(legacyNow, "", { setOf(1L, 6L) }, { _, _ -> true })

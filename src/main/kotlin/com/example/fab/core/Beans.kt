@@ -13,10 +13,6 @@ import jakarta.validation.Validator
 import org.jboss.logging.Logger
 import org.jdbi.v3.core.Jdbi
 
-/**
- * CDI wiring for core. The only place that collects variants from CDI (CORE 9 registration: no manual
- * registration lists anywhere).
- */
 @ApplicationScoped
 class Beans {
 
@@ -24,11 +20,6 @@ class Beans {
     @Singleton
     fun jdbi(ds: AgroalDataSource): Jdbi = Jdbi.create(ds)
 
-    /**
-     * Startup (fail fast): load the profile, index the CDI-registered variants and specs, compile.
-     * compile() throws ProfileException listing every error; the service does not start.
-     * Logs one INFO line per site and the full SQL per site and module at DEBUG.
-     */
     @Produces
     @Singleton
     @Startup

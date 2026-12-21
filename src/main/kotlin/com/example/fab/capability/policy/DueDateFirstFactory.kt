@@ -6,13 +6,6 @@ import com.example.fab.core.planning.PlanningOrder
 import com.example.fab.core.planning.SequenceRule
 import jakarta.enterprise.context.ApplicationScoped
 
-/*
- * Example of: a policy factory WITHOUT params. Sibling with params: PriorityBandFactory.
- * Legacy D6, site B branch of `when (site)`: earliest due date first, higher priority on equal dates.
- * The id tie-break is new but changes nothing on legacy input (it arrives ORDER BY o.id and the sort
- * is stable); PlanningShadowIT.sequenceMatchesLegacySort proves that.
- */
-
 @ApplicationScoped
 class DueDateFirstFactory : PolicyFactory<NoParams, SequenceRule> {
     override val key = "due-date-first"

@@ -7,13 +7,6 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 
-/*
- * Example of: a SCALAR parameter.
- * Legacy D5: site A dropped `priority < 3` in memory after the query. Only one site uses it today, but
- * it is a general capability (admission rule 2), so it lives here and not in an O4 island. It now runs
- * in Oracle (in-memory filtering is out of scope in the spec).
- */
-
 data class MinPriorityParams(
     @field:Min(0) @field:Max(10) val min: Int,
 )

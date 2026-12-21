@@ -13,9 +13,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.LocalDateTime
 
-/** Spec "Unknown site test": an undeclared site throws and never gets default values. Pure. */
 class ResolverTest {
-    // The Jdbi is never opened: every call below fails before it reaches the database.
     private val resolver = Resolver(compile(loadProfileDocument(), realRegistry(), testValidator), Jdbi.create("jdbc:oracle:thin:@unused:1/unused"))
     private val unknown = SiteContext("Z")
 

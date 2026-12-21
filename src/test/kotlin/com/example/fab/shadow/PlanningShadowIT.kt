@@ -30,19 +30,6 @@ import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.TestInstance
 import java.time.LocalDateTime
 
-/**
- * O8 for planning: each legacy copy's select step and the new composed query, on the same Oracle rows,
- * compared with the pure shadow core (Shadow.kt). No allow list: every difference must be proved by a
- * MigrationChange declared for that site, and every declared change must prove something.
- *
- * Fixture: shadow/planning-fixture.sql, line LS, dates relative to SYSDATE at insert time.
- * Time: legacy SYSDATE is pinned by reading `SELECT SYSDATE FROM dual` before and after the legacy
- * call, retried until both agree (DATE has second resolution). The new side's now is that value
- * minus [SKEW]. The skew stands in for the real gap between "the unit of work read its time" and "the
- * legacy statement ran", stretched so the boundary rows (due = insert time + window - 1 h) fall in the
- * gap whatever the test speed. Holds while the class runs in under 1 h. Against real data the same
- * class runs with real time and the same proofs.
- */
 @QuarkusTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PlanningShadowIT {
@@ -52,12 +39,10 @@ class PlanningShadowIT {
     @Inject lateinit var resolver: Resolver
     @Inject lateinit var spec: PlanningOrderQuery
 
-    /** Legacy entry points: the one list of sites this test covers. */
     private val legacy: Map<String, (String) -> List<LegacyOrderRow>> by lazy {
         mapOf("A" to PlanningA(ds)::candidates, "B" to PlanningB(ds)::candidates, "C" to PlanningC(ds)::candidates)
     }
 
-    /** What the migration changes on purpose, per site. Why: docs/migration/planning.md rows D1, D8, D9. */
     private val declared: Map<String, Set<MigrationChange>> = mapOf(
         "A" to setOf(BoundNowReplacesSysdate),
         "B" to setOf(DELETED_EXCLUDED, JoinDuplicatesRemoved, BoundNowReplacesSysdate),
@@ -92,10 +77,6 @@ class PlanningShadowIT {
         }
     }
 
-    /**
-     * Legacy D6: the `when (site)` sort versus the site's SequenceRule, no differences allowed.
-     * Both sort the new rows (legacy's input arrives ORDER BY o.id, so do these).
-     */
     @TestFactory fun sequenceMatchesLegacySort(): List<DynamicTest> = legacy.keys.map { site ->
         dynamicTest(site) {
             val rows = resolver.select(SiteContext(site), QueryContext(sysdate()), spec, PlanRequest(LINE, 0))
@@ -114,7 +95,6 @@ class PlanningShadowIT {
         try { return block() } finally { SiteHolder.clear() }
     }
 
-    /** Runs [block] until SYSDATE reads the same before and after it: that value is what its statement saw. */
     private fun <T> pinned(block: () -> T): Pair<T, LocalDateTime> {
         repeat(5) {
             val before = sysdate()

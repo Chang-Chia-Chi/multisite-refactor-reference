@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
-/** A Bean Validation Validator without Quarkus (ParameterMessageInterpolator needs no EL). */
+// ParameterMessageInterpolator needs no EL implementation on the classpath.
 val testValidator: Validator = Validation.byDefaultProvider().configure()
     .messageInterpolator(ParameterMessageInterpolator()).buildValidatorFactory().validator
 
@@ -34,13 +34,11 @@ internal fun realRegistry(
     specs: List<OrderQuerySpec<*, *>> = listOf(PlanningOrderQuery()),
 ) = Registry(filters, factories, specs)
 
-/** Test double: a filter whose fragment the test writes. */
 class RawFilter(override val key: String, private val fragment: (String) -> SqlFragment) : OrderFilter<NoParams> {
     override val paramType = NoParams::class
     override fun toSql(params: NoParams, ctx: QueryContext, ns: String) = fragment(ns)
 }
 
-/** Test double: a module query. */
 class SpecDouble(
     override val module: String,
     override val baseSql: String = "SELECT o.id FROM orders o WHERE o.site = :site",
@@ -52,11 +50,6 @@ class SpecDouble(
 
 interface OtherRule
 
-/**
- * Startup validation and composer tests (spec Testing Decisions). Pure: YAML strings in, compile(),
- * assert on ProfileException errors or on the compiled sites. No Quarkus, no database.
- * Each error test checks that the message names the path where the bad value is written.
- */
 class ProfileCompilerTest {
 
     private val policies = "  policies:\n    sequence-rule: { use: fifo }\n"
@@ -73,8 +66,6 @@ class ProfileCompilerTest {
         assertTrue(errors.any { e -> parts.all { it in e } }, "no error containing ${parts.toList()} in:\n${errors.joinToString("\n")}")
 
     private fun siteFilters(filters: String) = "\n    orderFilters:\n      planning:\n$filters"
-
-    // ---- spec list -------------------------------------------------------------------------------
 
     @Test fun unknownFilterKey() =
         assertError(errors(yaml(site = siteFilters("        - { use: no-such }"))), "sites.X.orderFilters.planning[0]", "unknown filter 'no-such'")
@@ -175,8 +166,6 @@ class ProfileCompilerTest {
         assertError(e, "joined", "JOIN")
     }
 
-    // ---- added by this design ----------------------------------------------------------------------
-
     @Test fun disableInDefaultLayer() =
         assertError(errors(yaml("      - { use: status-in, enabled: false }")), "default.orderFilters.planning[0] (status-in)", "nothing to remove")
 
@@ -211,8 +200,6 @@ class ProfileCompilerTest {
             "OrderQuerySpec 'planning'", "move 'ORDER BY' to tailSql")
 
     @Test fun noSitesDeclared() = assertError(errors("default:\n$policies" + "sites: {}\n"), "no site declared")
-
-    // ---- composer -------------------------------------------------------------------------------
 
     private val everyFilter = siteFilters(
         "        - { use: due-within-days, params: { days: 7 } }\n" +
@@ -257,7 +244,6 @@ class ProfileCompilerTest {
         assertEquals("priority-band {\"rushAt\":8} from sites.X", explain.policies.getValue("sequence-rule").toString())
     }
 
-    /** The shipped profile compiles against the shipped variants (the Oracle tests rely on it). */
     @Test fun shippedProfileCompiles() {
         val sites = compile(loadProfileDocument(), realRegistry(), testValidator)
         assertEquals(setOf("A", "B", "C"), sites.keys)

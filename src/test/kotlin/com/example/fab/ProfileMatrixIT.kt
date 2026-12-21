@@ -19,13 +19,6 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
-/**
- * Spec Testing Decisions "Profile matrix" and "Tail test". Real profiles, not permutations.
- * Sites come from the one profile loader; modules come from CDI. Only [modules] is a hand list, and
- * [everyModuleHasACase] makes it fail closed.
- * Rows: db/fixture.sql line LM. Every declared site must select at least one row per module, so a new
- * site in the YAML fails here until it has fixture rows: an empty result proves nothing.
- */
 @QuarkusTest
 class ProfileMatrixIT {
 
@@ -34,7 +27,6 @@ class ProfileMatrixIT {
     @Inject lateinit var planningQuery: PlanningOrderQuery
     @Inject lateinit var planning: PlanningEntry
 
-    /** One case per registered module: its select (ids) and its main flow. */
     class ModuleCase(val select: (SiteContext) -> List<Long>, val flow: (String) -> Unit)
 
     private val modules: Map<String, ModuleCase> by lazy {
@@ -49,11 +41,6 @@ class ProfileMatrixIT {
 
     @Test fun everyModuleHasACase() = assertEquals(specs.map { it.module }.toSet(), modules.keys)
 
-    /**
-     * For every declared site and module: (a) explain has its SQL, (b) select runs in Oracle and returns
-     * at least one row in ascending id order (planning's tail ORDER BY o.id after the filters: the tail
-     * test), (c) the module's flow runs.
-     */
     @TestFactory fun everySiteEveryModule(): List<DynamicTest> = loadProfileDocument().sites.keys.flatMap { site ->
         modules.map { (module, case) ->
             dynamicTest("$site / $module") {

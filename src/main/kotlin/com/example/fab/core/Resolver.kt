@@ -5,24 +5,16 @@ import org.jdbi.v3.core.Jdbi
 import org.jdbi.v3.core.mapper.reflect.ConstructorMapper
 
 /**
- * The single entry point between core code and customization (CORE 9; docs/adr/0002).
+ * The single entry point between core code and customization.
  *
  * Module code calls two methods and nothing else:
  *   resolver.select(site, ctx, spec, input)   the module's order query with the site's filters, run in Oracle
  *   resolver.policy(site, SequenceRule)        the site's bound policy for a variation point
  * Support calls explain(siteId).
  *
- * Built once at startup by Beans.resolver from site-config/site-profiles.yaml and the CDI-registered
- * variants and module specs. Any config error stops startup with a ProfileException that lists every
- * error with its config path. Immutable after construction; safe to share across threads.
+ * Immutable after construction; safe to share across threads.
  *
  * A site id not declared under `sites` throws [UnknownSiteException]. There is no fallback to `default`.
- *
- * Deviation from the spec sketch: the spec's `orderFilters(site, module, ctx): List<SqlFragment>` is
- * replaced by [select], and `policy(site, KClass)` by `policy(site, PolicyPoint)` (docs/adr/0003).
- *
- * The internal constructor is for tests (probe resolvers built from a ProfileDocument). Production code
- * cannot reach it: its parameter type lives in core.profile (ArchitectureTest.profileInternalsStayInsideCore).
  */
 class Resolver internal constructor(
     private val sites: Map<String, CompiledSite>,
@@ -50,7 +42,7 @@ class Resolver internal constructor(
         }
     }
 
-    /** The bound policy of [point] for this site. Bound at startup, so the only failure here is an unknown site. */
+    /** The bound policy of [point] for this site. */
     fun <T : Any> policy(site: SiteContext, point: PolicyPoint<T>): T =
         point.type.java.cast(
             compiled(site).policies[point.name]

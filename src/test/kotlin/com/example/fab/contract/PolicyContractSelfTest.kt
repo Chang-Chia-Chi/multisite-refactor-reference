@@ -9,10 +9,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
-/**
- * Pure: proves the contract suite can fail. PolicyContractIT (Oracle tag, CDI) runs it over the
- * factories the application really registers.
- */
 class PolicyContractSelfTest {
 
     private val contract = SequenceRuleContract()

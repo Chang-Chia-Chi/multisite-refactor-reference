@@ -21,11 +21,6 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
-/**
- * One case per registered filter key: params, rows it must select and rows it must reject
- * (db/fixture.sql, site T, line LF). Fail closed both ways: a filter without a case, or a case without
- * a filter, fails [OrderFilterContractIT.everyFilterHasACase].
- */
 data class FilterCase(val params: Any, val passes: Set<Long>, val rejects: Set<Long>)
 
 val FILTER_CASES: Map<String, FilterCase> = mapOf(
@@ -35,7 +30,6 @@ val FILTER_CASES: Map<String, FilterCase> = mapOf(
     "qualified-tool-exists" to FilterCase(NoParams, passes = setOf(131), rejects = setOf(132, 133)),
 )
 
-/** Every OrderFilter registered in CDI (the production discovery) against the contract. */
 @QuarkusTest
 class OrderFilterContractIT {
 
@@ -48,17 +42,14 @@ class OrderFilterContractIT {
 
     @Test fun everyFilterHasACase() = assertEquals(FILTER_CASES.keys, filters.map { it.key }.toSet())
 
-    /** Spec "Stable SQL test": toSql twice, ctx years apart, same sql text. */
     @TestFactory fun sqlTextIsStable() = eachFilter { f, c ->
         assertEquals(toSql(f, c.params, FIXED_NOW).sql, toSql(f, c.params, FIXED_NOW.plusYears(3).plusSeconds(7)).sql)
     }
 
-    /** The same checkFragment() startup uses, applied to every filter, used by a profile or not. */
     @TestFactory fun fragmentsFollowTheRules() = eachFilter { f, c ->
         for (ns in listOf("f0", "f7")) assertEquals(emptyList<String>(), checkFragment(toSql(f, c.params, FIXED_NOW, ns), ns))
     }
 
-    /** Spec "Filter tests": real Oracle, scalar and list binds, rows that pass and rows that are rejected. */
     @TestFactory fun selectsTheRightRowsInOracle() = eachFilter { f, c ->
         val ids = probeSelect(filters.toList(), validator, jdbi, f.key, c.params, FIXED_NOW).toSet()
         assertTrue(ids.containsAll(c.passes), "${f.key}: expected ${c.passes} in $ids")

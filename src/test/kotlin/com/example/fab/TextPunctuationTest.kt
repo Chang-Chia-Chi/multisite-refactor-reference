@@ -6,11 +6,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
-/**
- * Every text file uses plain ASCII punctuation (spec): no em or en dash, curly quote, ellipsis, arrow,
- * box-drawing character or full-width punctuation. Letters of any script are fine (a Traditional
- * Chinese guide is welcome). Binary files (holding a NUL byte) are skipped.
- */
 class TextPunctuationTest {
 
     @Test fun theRuleCatchesWhatItShould() {
@@ -30,11 +25,11 @@ class TextPunctuationTest {
         assertEquals(emptyList<String>(), bad)
     }
 
-    private fun forbidden(c: Char): Boolean = c.code in 0x2010..0x2027 ||  // dashes, curly quotes, bullets, ellipsis
-        c.code in 0x2030..0x205E ||                                        // primes, angle quotes, other punctuation
-        c.code in 0x2190..0x21FF || c.code in 0x27F0..0x27FF || c.code in 0x2900..0x297F || // arrows
-        c.code in 0x2500..0x259F ||                                        // box drawing, blocks
-        c.code in 0x3000..0x303F ||                                        // CJK punctuation
-        c.code in 0xFF00..0xFF65 ||                                        // full-width punctuation
-        c == '\u00AB' || c == '\u00BB' || c == '\u00A0'                    // angle quotes, no-break space
+    private fun forbidden(c: Char): Boolean = c.code in 0x2010..0x2027 ||
+        c.code in 0x2030..0x205E ||
+        c.code in 0x2190..0x21FF || c.code in 0x27F0..0x27FF || c.code in 0x2900..0x297F ||
+        c.code in 0x2500..0x259F ||
+        c.code in 0x3000..0x303F ||
+        c.code in 0xFF00..0xFF65 ||
+        c == '\u00AB' || c == '\u00BB' || c == '\u00A0'
 }

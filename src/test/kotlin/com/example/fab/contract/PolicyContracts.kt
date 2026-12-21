@@ -11,31 +11,14 @@ import kotlin.math.sign
 import kotlin.random.Random
 import kotlin.reflect.full.createInstance
 
-/*
- * Policy contract suite (spec Testing Decisions "Policy contract tests"). Both sides are derived,
- * nothing is hand-synced:
- *  - factories: every PolicyFactory bean the application really registers (CDI, PolicyContractIT),
- *  - contracts: every subclass of the sealed PolicyContract below (Kotlin sealedSubclasses).
- * A new factory is in the suite the moment it is a bean. A point without a contract, a point without a
- * core default factory, and a factory with params but no ParamExamples entry all fail.
- * Contracts check generic properties, never a hand-written expected ordering.
- */
-
-/** Properties every variant at [point] must have. One subclass per point, in this file (sealed). */
 sealed class PolicyContract<T : Any>(val point: PolicyPoint<T>) {
     /** Throws AssertionError when [policy] breaks the contract. */
     abstract fun check(policy: T)
 }
 
-/**
- * SequenceRule: a total order over orders (only the same id compares equal), antisymmetric and
- * transitive, so the sequence never depends on fetch order; sorting gives a permutation of the input,
- * the same for any input order, and comparator() is repeatable.
- */
 class SequenceRuleContract : PolicyContract<SequenceRule>(SequenceRule) {
     private val t = LocalDateTime.of(2030, 1, 15, 8, 0)
 
-    /** 12 orders with ties on every field except id. */
     val fixture = (1L..12L).map { i ->
         PlanningOrder(i, "N$i", "P1", listOf(2, 8, 9)[(i % 3).toInt()], t.plusDays(i % 2), t.minusDays((i % 4) / 2), 5)
     }
@@ -66,22 +49,16 @@ class SequenceRuleContract : PolicyContract<SequenceRule>(SequenceRule) {
     }
 }
 
-/**
- * Params for factories that take some, by factory key. Fail closed both ways: a factory with params
- * and no entry fails, and an entry for no such factory fails.
- */
 object ParamExamples {
     val byKey: Map<String, Any> = mapOf(
         "priority-band" to PriorityBandParams(rushAt = 8),
     )
 }
 
-/** The machinery, pure, so PolicyContractSelfTest can prove each rule can fail. */
 object PolicyContracts {
     val contracts: Map<String, PolicyContract<*>> =
         PolicyContract::class.sealedSubclasses.map { it.createInstance() }.associateBy { it.point.name }
 
-    /** Coverage problems of a set of factories; empty when every rule holds. */
     fun coverageProblems(factories: List<PolicyFactory<*, *>>, contracts: Map<String, PolicyContract<*>> = this.contracts): List<String> {
         val byPoint = factories.groupBy { it.point.name }
         val withParams = factories.filter { it.paramType != NoParams::class }.map { it.key }.toSet()
@@ -92,10 +69,8 @@ object PolicyContracts {
             (ParamExamples.byKey.keys - withParams).map { "ParamExamples names '$it', which is no factory with params" }
     }
 
-    /** Binds [f] with its example params and runs its point's contract. */
     fun check(f: PolicyFactory<*, *>) {
         val params = if (f.paramType == NoParams::class) NoParams else ParamExamples.byKey.getValue(f.key)
-        @Suppress("UNCHECKED_CAST")
         (contracts.getValue(f.point.name) as PolicyContract<Any>).check(bindWith(f, params))
     }
 

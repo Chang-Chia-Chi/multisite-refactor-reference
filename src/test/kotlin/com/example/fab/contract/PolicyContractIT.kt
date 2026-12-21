@@ -10,7 +10,6 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
-/** Every PolicyFactory the application registers (CDI), against the contract of its point. */
 @QuarkusTest
 class PolicyContractIT {
 

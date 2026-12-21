@@ -10,7 +10,6 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.util.TimeZone
 
-/** The production TimeSource reads SYSDATE as a LocalDateTime with no JVM-zone shift. */
 @QuarkusTest
 class DbTimeSourceIT {
 

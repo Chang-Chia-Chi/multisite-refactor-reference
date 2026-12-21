@@ -15,22 +15,15 @@ import com.fasterxml.jackson.databind.JsonNode
 import jakarta.validation.Validator
 import java.time.LocalDateTime
 
-/*
- * Pure startup machinery. INTERNAL: no Quarkus, no database. Unit-tested by ProfileCompilerTest with
- * YAML strings; the CDI producer (core/Beans.kt) is the only production caller.
- */
-
 private val PLACEHOLDER = Regex("""(?<![:\w]):([A-Za-z_]\w*)""")
 private val TEMPLATE = Regex("""<([A-Za-z_]\w*)>""")
 private val FILTER_NAMESPACE = Regex("""f\d+_.*""")
 
-/** Request placeholders of a spec: every ":name" in its SQL except "site". */
 // ponytail: a regex, not JDBI's parser; it ignores quoting, so a ':MI' inside a quoted date format
-// would read as a placeholder. The only use is the namespace check below, so a false hit is loud.
+// would read as a placeholder.
 internal fun requestBindNames(spec: OrderQuerySpec<*, *>): Set<String> =
     PLACEHOLDER.findAll(spec.baseSql + " " + spec.tailSql).map { it.groupValues[1] }.toSet() - "site"
 
-/** Everything CDI found, indexed. Construction never throws; problems go to [errors]. */
 internal class Registry(
     filters: List<OrderFilter<*>>,
     factories: List<PolicyFactory<*, *>>,
@@ -39,9 +32,7 @@ internal class Registry(
     val errors = mutableListOf<String>()
     val filters: Map<String, OrderFilter<*>> = filters.associateBy { it.key }
     val specs: Map<String, OrderQuerySpec<*, *>> = specs.associateBy { it.module }
-    /** point name to point; one-to-one with point types when [errors] is empty */
     val points: Map<String, PolicyPoint<*>> = factories.map { it.point }.distinct().associateBy { it.name }
-    /** point name to (factory key to factory) */
     val factories: Map<String, Map<String, PolicyFactory<*, *>>> =
         factories.groupBy { it.point.name }.mapValues { (_, fs) -> fs.associateBy { it.key } }
 
@@ -74,19 +65,15 @@ internal class Registry(
     }
 }
 
-/** A filter with its validated params and its namespace. P is captured here, so no cast at runtime. */
 internal class BoundFilter<P : Any>(val filter: OrderFilter<P>, val params: P, val ns: String) {
     fun fragment(ctx: QueryContext): SqlFragment = filter.toSql(params, ctx, ns)
 }
 
 internal class CompiledQuery(val filters: List<BoundFilter<*>>, val sql: String)
 
-/** A site's compiled state. Built once, never mutated. */
 internal class CompiledSite(
     val siteId: String,
-    /** every registered module, also those with zero filters for this site */
     val queries: Map<String, CompiledQuery>,
-    /** point name to bound policy instance */
     val policies: Map<String, Any>,
     val explain: EffectiveProfile,
 ) {
@@ -99,18 +86,12 @@ internal class CompiledSite(
 internal class ProfileException(val errors: List<String>) :
     RuntimeException("site profile invalid, ${errors.size} error(s):\n" + errors.joinToString("\n"))
 
-/** Fixed dummy time for startup composition; allowed because SQL text may not depend on ctx. */
 internal val STARTUP_CTX = QueryContext(LocalDateTime.of(2000, 1, 1, 0, 0))
 
-/** Final SQL = baseSql + " AND (" + sql + ")" per fragment in order + " " + tailSql (if non-blank). */
 internal fun composeSql(spec: OrderQuerySpec<*, *>, fragments: List<SqlFragment>): String =
     spec.baseSql + fragments.joinToString("") { " AND (${it.sql})" } +
         (if (spec.tailSql.isBlank()) "" else " " + spec.tailSql)
 
-/**
- * The fragment rules of SqlFragment's KDoc, as error strings (empty list = fine). Shared by compile()
- * and OrderFilterContractIT so the rule lives once.
- */
 internal fun checkFragment(f: SqlFragment, ns: String): List<String> {
     val e = mutableListOf<String>()
     val prefix = "${ns}_"
@@ -134,17 +115,10 @@ private class ParsedUse(val key: String, val index: Int, val enabled: Boolean, v
 
 private class Entry(val key: String, val params: Any, val source: String)
 
-/**
- * Validate, merge, bind and compose. Returns site id to compiled state, or throws ProfileException.
- * Every error names the layer and path where the bad value is written. Config errors (phases 1 and 2)
- * are all reported together; binding and composing (phase 3) run only on a valid config.
- */
 internal fun compile(doc: ProfileDocument, registry: Registry, validator: Validator): Map<String, CompiledSite> {
     val errors = registry.errors.toMutableList()
     if (doc.sites.isEmpty()) errors += "sites: no site declared"
 
-    // 1. Each layer on its own, so default params are validated even when every site disables them,
-    //    and an error blames the layer that wrote the value.
     fun parseLayer(name: String, layer: Layer): Pair<Map<String, List<ParsedUse>>, Map<String, ParsedUse>> {
         val filters = layer.orderFilters.mapValues { (module, uses) ->
             val at = "$name.orderFilters.$module"
@@ -177,10 +151,10 @@ internal fun compile(doc: ProfileDocument, registry: Registry, validator: Valida
     val (defaultFilters, defaultPolicies) = parseLayer("default", doc.default)
     val siteLayers = doc.sites.mapValues { (id, layer) -> parseLayer("sites.$id", layer) }
 
-    // 2. Merge per site. LinkedHashMap.put on an existing key keeps its position: override in place.
     val merged = siteLayers.mapValues { (id, layer) ->
         val src = "sites.$id"
         val filters = registry.specs.keys.associateWith { module ->
+            // LinkedHashMap.put on an existing key keeps its position: override in place.
             val m = LinkedHashMap<String, Entry>()
             defaultFilters[module].orEmpty().forEach { m[it.key] = Entry(it.key, it.params ?: Unit, "default") }
             layer.first[module].orEmpty().forEach { u ->
@@ -200,7 +174,6 @@ internal fun compile(doc: ProfileDocument, registry: Registry, validator: Valida
     }
     if (errors.isNotEmpty()) throw ProfileException(errors)
 
-    // 3. Bind policies and compose every (site, module) once with STARTUP_CTX.
     val compiled = merged.mapValues { (id, m) ->
         val (filters, policies) = m
         val bound = policies.mapValues { (point, e) ->

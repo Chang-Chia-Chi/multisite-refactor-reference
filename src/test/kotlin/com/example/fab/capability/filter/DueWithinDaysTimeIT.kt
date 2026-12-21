@@ -15,11 +15,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.TimeZone
 
-/**
- * Spec Testing Decisions "Time tests" and "Index check" for the one time-based filter.
- * Rows: db/fixture.sql site T line LF, 111 (FIXED_NOW + 7d - 1s), 112 (exactly + 7d), 113 (+ 7d + 1s).
- * Runs through the production path (probeSelect: compile + Resolver.select), not a hand-written query.
- */
 @QuarkusTest
 class DueWithinDaysTimeIT {
 
@@ -30,10 +25,8 @@ class DueWithinDaysTimeIT {
     private fun boundaryIds() =
         probeSelect(filters.toList(), validator, jdbi, "due-within-days", DueWithinDaysParams(7), FIXED_NOW).toSet() intersect setOf(111L, 112L, 113L)
 
-    /** The bound is inclusive and second-exact, like SYSDATE + 7. */
     @Test fun boundaryRows() = assertEquals(setOf(111L, 112L), boundaryIds())
 
-    /** Pods run in UTC, data is in local time: the LocalDateTime bind must not move with the JVM zone. */
     @Test fun resultDoesNotShiftWithJvmZone() {
         val original = TimeZone.getDefault()
         try {
@@ -46,14 +39,10 @@ class DueWithinDaysTimeIT {
         }
     }
 
-    /**
-     * EXPLAIN PLAN: the predicate on DUE_DATE must not wrap the column. EXPLAIN PLAN types binds as
-     * VARCHAR2, so a TIMESTAMP literal stands for the LocalDateTime bind (which reaches Oracle as
-     * TIMESTAMP). Negative control: the same comparison without the CAST must show the conversion,
-     * which proves the check can fail.
-     */
     @Test fun dateColumnIsNotConverted() {
         val sql = DueWithinDaysFilter().toSql(DueWithinDaysParams(7), QueryContext(FIXED_NOW), "f0").sql
+        // EXPLAIN PLAN types binds as VARCHAR2, so a TIMESTAMP literal stands for the LocalDateTime bind
+        // (which reaches Oracle as TIMESTAMP).
         val ts = "TIMESTAMP '2030-01-22 08:00:00'"
         val good = plan("good", "SELECT o.id FROM orders o WHERE " + sql.replace(":f0_cutoff", ts))
         val bad = plan("bad", "SELECT o.id FROM orders o WHERE o.due_date <= $ts")

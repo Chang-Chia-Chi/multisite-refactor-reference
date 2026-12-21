@@ -7,25 +7,21 @@ import kotlin.reflect.KClass
  * The site one unit of work runs for. Built once at the entry (HTTP request, scheduled job, one
  * iteration of a multi-site batch loop) and passed down as a parameter.
  *
- * Never stored in a ThreadLocal or other ambient state (legacy did: docs/migration/planning.md D7).
+ * Never stored in a ThreadLocal or other ambient state.
  * Business code may use [siteId] as a value (bind `o.site = :site`, stamp an audit column) but never
- * branches on it. Only [Resolver] reads it to pick behavior. Enforced: ArchitectureTest.noSiteLiterals.
+ * branches on it. Only [Resolver] reads it to pick behavior.
  */
 data class SiteContext(val siteId: String)
 
 /**
  * Time for one unit of work. [now] is wall-clock time in the business time zone, the zone the DATE
- * columns are stored in (what legacy SQL got from SYSDATE).
+ * columns are stored in.
  *
  * Create it once at the entry from [TimeSource] and reuse it for every query in the unit of work.
  * Never an Instant: the JDBC driver would convert it with the JVM zone, and pods run in UTC.
  */
 data class QueryContext(val now: LocalDateTime)
 
-/**
- * Production: entry.DbTimeSource (SELECT SYSDATE FROM dual, once per unit of work; docs/adr/0006).
- * Tests: support.FixedTimeSource. core and capability never read a clock (ArchitectureTest.noAmbientClock).
- */
 fun interface TimeSource {
     fun now(): LocalDateTime
 }
@@ -33,7 +29,7 @@ fun interface TimeSource {
 /**
  * A named unit of behavior a site profile selects with `use:`.
  *
- * [key] names the capability ("status-in"), never a site (hard rule 9). Params are a Kotlin data class
+ * [key] names the capability ("status-in"), never a site. Params are a Kotlin data class
  * with Bean Validation annotations on `@field:` targets; the profile's `params` block is deserialized
  * into [paramType] strictly (unknown field, wrong type, missing value: startup fails).
  * A variant without params uses [NoParams]; config that gives it a non-empty `params` fails startup.
@@ -49,12 +45,11 @@ object NoParams
 /**
  * One boolean SQL expression that the Resolver ANDs onto a module's base query.
  *
- * Checked at startup for every filter a profile uses (core.profile.checkFragment):
+ * Checked at startup for every filter a profile uses:
  * - every bind name starts with "<ns>_" and appears in [sql]: ":name" for [binds], "<name>" for [listBinds];
  * - [binds] never holds a Collection; [listBinds] values are non-empty and at most 1000 long;
  * - [sql] holds no quote (a quoted literal is an unbound value), no database clock, no JOIN keyword.
- * Not checkable at startup, so tested: [sql] is the same string for the same params whatever the
- * QueryContext holds (hard rule 7; OrderFilterContractIT.sqlTextIsStable).
+ * [sql] is the same string for the same params whatever the QueryContext holds.
  */
 data class SqlFragment(
     val sql: String,
@@ -75,8 +70,6 @@ data class SqlFragment(
  *   module's base query, see [OrderQuerySpec].
  *
  * Register with @ApplicationScoped; the Resolver collects all filters through CDI.
- * To add one: copy the nearest example in capability/filter and add a FilterCase in
- * contract/OrderFilterContractIT.kt (everyFilterHasACase fails until you do).
  */
 interface OrderFilter<P : Any> : Variant<P> {
     fun toSql(params: P, ctx: QueryContext, ns: String): SqlFragment
@@ -103,8 +96,8 @@ abstract class PolicyPoint<T : Any>(val name: String, val type: KClass<T>) {
  * Config-time side of a policy. The Resolver calls [bind] once per site at startup and caches the
  * result per (site, [point]); callers get a `T` with no params and no casts.
  *
- * Core ships a default factory for every point, next to the point (PolicyContractIT fails a point
- * without one). Which factory a site uses, default included, is named in the profile only.
+ * Core ships a default factory for every point, next to the point. Which factory a site uses,
+ * default included, is named in the profile only.
  * Factories and bound policies are stateless and thread-safe.
  */
 interface PolicyFactory<P : Any, T : Any> : Variant<P> {
@@ -123,8 +116,7 @@ interface PolicyFactory<P : Any, T : Any> : Variant<P> {
  * - [rowType]: a data class with one constructor whose parameter names match the selected columns
  *   (order_no matches orderNo). Mapped with JDBI's ConstructorMapper.
  *
- * Register with @ApplicationScoped. Run it only through [Resolver.select]; there is no other way to
- * get the site's filters, so there is no second way to compose them.
+ * Register with @ApplicationScoped. Run it only through [Resolver.select].
  */
 interface OrderQuerySpec<I : Any, R : Any> {
     val module: String
